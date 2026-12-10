@@ -84,6 +84,12 @@ public class MobCageBlockEntity extends BlockEntity {
     public static int UPGRADES_COUNT = 3;
     public static int ENVIRONMENT_SLOT = 0;
     public static int SLOT_COUNT = UPGRADES_COUNT + 1;
+    // 掉落物过滤配置（幽灵槽位，不参与物理掉落与自动化提取）
+    public static final int FILTER_SLOT_COUNT = 15;
+    public static final String FILTER_TAG = "LootFilter";
+    private boolean filterWhitelist = false;
+    private boolean filterMatchData = false;
+    private final NonNullList<ItemStack> filterItems = NonNullList.withSize(FILTER_SLOT_COUNT, ItemStack.EMPTY);
     // 物品传输与存储句柄（NeoForge Transfer API v2）
     private boolean droppingInventory = false;
     private final ItemStacksResourceHandler items = createItemHandler();
@@ -650,6 +656,8 @@ public class MobCageBlockEntity extends BlockEntity {
                 }
             }
         }
+        // 应用笼子内置掉落物白名单/黑名单过滤
+        drops.removeIf(stack -> !this.shouldAllowDrop(stack));
         return drops;
     }
 
@@ -746,6 +754,145 @@ public class MobCageBlockEntity extends BlockEntity {
         return this.color;
     }
 
+    // 掉落物过滤配置读写与判定
+
+    public boolean isFilterWhitelist() {
+        return this.filterWhitelist;
+    }
+
+    public void setFilterWhitelist(boolean whitelist) {
+        if (this.filterWhitelist == whitelist) {
+            return;
+        }
+        this.filterWhitelist = whitelist;
+        this.syncFilterUpdate();
+    }
+
+    public boolean isFilterMatchData() {
+        return this.filterMatchData;
+    }
+
+    public void setFilterMatchData(boolean matchData) {
+        if (this.filterMatchData == matchData) {
+            return;
+        }
+        this.filterMatchData = matchData;
+        this.syncFilterUpdate();
+    }
+
+    public ItemStack getFilterItem(int slot) {
+        if (slot < 0 || slot >= FILTER_SLOT_COUNT) {
+            return ItemStack.EMPTY;
+        }
+        return this.filterItems.get(slot);
+    }
+
+    public void setFilterItem(int slot, ItemStack stack) {
+        if (slot < 0 || slot >= FILTER_SLOT_COUNT) {
+            return;
+        }
+        ItemStack normalized = (stack == null || stack.isEmpty()) ? ItemStack.EMPTY : stack.copyWithCount(1);
+        if (ItemStack.matches(this.filterItems.get(slot), normalized)) {
+            return;
+        }
+        this.filterItems.set(slot, normalized);
+        this.syncFilterUpdate();
+    }
+
+    public void clearFilterItems() {
+        boolean changed = false;
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            if (!this.filterItems.get(i).isEmpty()) {
+                this.filterItems.set(i, ItemStack.EMPTY);
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.syncFilterUpdate();
+        }
+    }
+
+    public boolean hasActiveFilter() {
+        if (this.filterWhitelist) {
+            return true;
+        }
+        for (ItemStack stack : this.filterItems) {
+            if (!stack.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean shouldAllowDrop(ItemStack drop) {
+        if (drop == null || drop.isEmpty()) {
+            return false;
+        }
+        boolean matched = false;
+        for (ItemStack filterStack : this.filterItems) {
+            if (filterStack.isEmpty()) {
+                continue;
+            }
+            if (this.matchesFilterStack(drop, filterStack)) {
+                matched = true;
+                break;
+            }
+        }
+        return this.filterWhitelist ? matched : !matched;
+    }
+
+    private boolean matchesFilterStack(ItemStack drop, ItemStack filterStack) {
+        if (this.filterMatchData) {
+            return ItemStack.isSameItemSameComponents(drop, filterStack);
+        }
+        return ItemStack.isSameItem(drop, filterStack);
+    }
+
+    private void syncFilterUpdate() {
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide()) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    private void saveFilterTag(net.minecraft.world.level.storage.ValueOutput output) {
+        var filterOut = output.child(FILTER_TAG);
+        filterOut.putBoolean("whitelist", this.filterWhitelist);
+        filterOut.putBoolean("matchData", this.filterMatchData);
+        var list = filterOut.childrenList("items");
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            ItemStack stack = this.filterItems.get(i);
+            if (!stack.isEmpty()) {
+                var entry = list.addChild();
+                entry.putByte("slot", (byte) i);
+                entry.store("item", ItemStack.CODEC, stack);
+            }
+        }
+    }
+
+    private void loadFilterTag(net.minecraft.world.level.storage.ValueInput input) {
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            this.filterItems.set(i, ItemStack.EMPTY);
+        }
+        input.child(FILTER_TAG).ifPresentOrElse(filterIn -> {
+            this.filterWhitelist = filterIn.getBooleanOr("whitelist", false);
+            this.filterMatchData = filterIn.getBooleanOr("matchData", false);
+            for (var entry : filterIn.childrenListOrEmpty("items")) {
+                int slot = entry.getByteOr("slot", (byte) -1) & 255;
+                if (slot >= 0 && slot < FILTER_SLOT_COUNT) {
+                    entry.read("item", ItemStack.CODEC).ifPresent(parsed -> {
+                        if (!parsed.isEmpty()) {
+                            this.filterItems.set(slot, parsed.copyWithCount(1));
+                        }
+                    });
+                }
+            }
+        }, () -> {
+            this.filterWhitelist = false;
+            this.filterMatchData = false;
+        });
+    }
+
     // 保存和加载方块实体状态
 
     @Override
@@ -762,6 +909,7 @@ public class MobCageBlockEntity extends BlockEntity {
         output.putInt("color", this.color);
         output.putInt("currentGrowTicks", this.currentGrowTicks);
         output.putBoolean("waitingForHarvest", this.waitingForHarvest);
+        this.saveFilterTag(output);
     }
 
     @Override
@@ -786,6 +934,7 @@ public class MobCageBlockEntity extends BlockEntity {
         this.color = input.getIntOr("color", 0);
         this.waitingForHarvest = input.getBooleanOr("waitingForHarvest", false);
         this.currentGrowTicks = input.getIntOr("currentGrowTicks", 0);
+        this.loadFilterTag(input);
         if (hasEntity()) {
             this.totalGrowTicks = this.calculateTotalGrowTicks();
         }
