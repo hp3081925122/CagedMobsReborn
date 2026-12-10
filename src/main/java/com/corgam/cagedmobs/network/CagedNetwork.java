@@ -18,10 +18,15 @@ public final class CagedNetwork {
     }
 
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(CageRecipesSyncPayload.TYPE, CageRecipesSyncPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> {
+        var registrar = event.registrar("1");
+        registrar.playToClient(CageRecipesSyncPayload.TYPE, CageRecipesSyncPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> {
             CagedMobsReborn.LOGGER.debug("[RECIPE-SYNC] Client received {} entity, {} environment, {} additional loot recipes", payload.entities().size(), payload.environments().size(), payload.additionalLoots().size());
             ClientCageRecipes.update(payload);
         }));
+        registrar.playToServer(
+                CageFilterActionPayload.TYPE,
+                CageFilterActionPayload.STREAM_CODEC,
+                CageFilterActionPayload::handle);
     }
 
     public static void onDatapackSync(OnDatapackSyncEvent event) {
