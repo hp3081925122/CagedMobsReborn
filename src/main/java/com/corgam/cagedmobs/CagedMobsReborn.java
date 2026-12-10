@@ -2,6 +2,7 @@ package com.corgam.cagedmobsreborn;
 
 import com.corgam.cagedmobsreborn.configs.ClientConfig;
 import com.corgam.cagedmobsreborn.configs.ServerConfig;
+import com.corgam.cagedmobsreborn.network.CagedNetwork;
 import com.corgam.cagedmobsreborn.registers.CagedBlockEntities;
 import com.corgam.cagedmobsreborn.registers.CagedBlocks;
 import com.corgam.cagedmobsreborn.registers.CagedContainers;
@@ -41,6 +42,7 @@ public final class CagedMobsReborn {
             ClientSetup.register(modEventBus);
         }
         modEventBus.addListener(this::registerCapabilities);
+        modEventBus.addListener(CagedNetwork::registerPayloads);
     }
 
     private void registerCapabilities(RegisterCapabilitiesEvent event) {

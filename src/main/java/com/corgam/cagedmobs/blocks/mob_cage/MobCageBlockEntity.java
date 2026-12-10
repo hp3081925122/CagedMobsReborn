@@ -20,6 +20,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -79,6 +81,12 @@ public class MobCageBlockEntity extends BlockEntity {
     public static int UPGRADES_COUNT = 3;
     public static int ENVIRONMENT_SLOT = 0;
     public static int SLOT_COUNT = UPGRADES_COUNT + 1;
+    // 掉落物过滤配置（幽灵槽位，不参与物理掉落与自动化提取）
+    public static final int FILTER_SLOT_COUNT = 15;
+    public static final String FILTER_TAG = "LootFilter";
+    private boolean filterWhitelist = false;
+    private boolean filterMatchData = false;
+    private final NonNullList<ItemStack> filterItems = NonNullList.withSize(FILTER_SLOT_COUNT, ItemStack.EMPTY);
     // 物品处理器与防重复掉落标记
     private boolean droppingInventory = false;
     private final ItemStackHandler items = createItemHandler();
@@ -798,6 +806,8 @@ public class MobCageBlockEntity extends BlockEntity {
                }
             }
         }
+        // 应用笼子内置掉落物白名单/黑名单过滤
+        drops.removeIf(stack -> !this.shouldAllowDrop(stack));
         return drops;
     }
 
@@ -931,6 +941,150 @@ public class MobCageBlockEntity extends BlockEntity {
         return this.color;
     }
 
+    // 掉落物过滤配置读写与判定
+
+    public boolean isFilterWhitelist() {
+        return this.filterWhitelist;
+    }
+
+    public void setFilterWhitelist(boolean whitelist) {
+        if (this.filterWhitelist == whitelist) {
+            return;
+        }
+        this.filterWhitelist = whitelist;
+        this.syncFilterUpdate();
+    }
+
+    public boolean isFilterMatchData() {
+        return this.filterMatchData;
+    }
+
+    public void setFilterMatchData(boolean matchData) {
+        if (this.filterMatchData == matchData) {
+            return;
+        }
+        this.filterMatchData = matchData;
+        this.syncFilterUpdate();
+    }
+
+    public ItemStack getFilterItem(int slot) {
+        if (slot < 0 || slot >= FILTER_SLOT_COUNT) {
+            return ItemStack.EMPTY;
+        }
+        return this.filterItems.get(slot);
+    }
+
+    public void setFilterItem(int slot, ItemStack stack) {
+        if (slot < 0 || slot >= FILTER_SLOT_COUNT) {
+            return;
+        }
+        ItemStack normalized = (stack == null || stack.isEmpty()) ? ItemStack.EMPTY : stack.copyWithCount(1);
+        if (ItemStack.matches(this.filterItems.get(slot), normalized)) {
+            return;
+        }
+        this.filterItems.set(slot, normalized);
+        this.syncFilterUpdate();
+    }
+
+    public void clearFilterItems() {
+        boolean changed = false;
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            if (!this.filterItems.get(i).isEmpty()) {
+                this.filterItems.set(i, ItemStack.EMPTY);
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.syncFilterUpdate();
+        }
+    }
+
+    public boolean hasActiveFilter() {
+        if (this.filterWhitelist) {
+            return true;
+        }
+        for (ItemStack stack : this.filterItems) {
+            if (!stack.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean shouldAllowDrop(ItemStack drop) {
+        if (drop == null || drop.isEmpty()) {
+            return false;
+        }
+        boolean matched = false;
+        for (ItemStack filterStack : this.filterItems) {
+            if (filterStack.isEmpty()) {
+                continue;
+            }
+            if (this.matchesFilterStack(drop, filterStack)) {
+                matched = true;
+                break;
+            }
+        }
+        return this.filterWhitelist ? matched : !matched;
+    }
+
+    private boolean matchesFilterStack(ItemStack drop, ItemStack filterStack) {
+        if (this.filterMatchData) {
+            return ItemStack.isSameItemSameComponents(drop, filterStack);
+        }
+        return ItemStack.isSameItem(drop, filterStack);
+    }
+
+    private void syncFilterUpdate() {
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide()) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    private void saveFilterTag(@NotNull CompoundTag tag, HolderLookup.Provider provider) {
+        CompoundTag filterTag = new CompoundTag();
+        filterTag.putBoolean("whitelist", this.filterWhitelist);
+        filterTag.putBoolean("matchData", this.filterMatchData);
+        ListTag list = new ListTag();
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            ItemStack stack = this.filterItems.get(i);
+            if (!stack.isEmpty()) {
+                CompoundTag entry = new CompoundTag();
+                entry.putByte("Slot", (byte) i);
+                entry.put("Item", stack.save(provider));
+                list.add(entry);
+            }
+        }
+        filterTag.put("Items", list);
+        tag.put(FILTER_TAG, filterTag);
+    }
+
+    private void loadFilterTag(@NotNull CompoundTag tag, HolderLookup.Provider provider) {
+        for (int i = 0; i < FILTER_SLOT_COUNT; i++) {
+            this.filterItems.set(i, ItemStack.EMPTY);
+        }
+        if (tag.contains(FILTER_TAG, Tag.TAG_COMPOUND)) {
+            CompoundTag filterTag = tag.getCompound(FILTER_TAG);
+            this.filterWhitelist = filterTag.getBoolean("whitelist");
+            this.filterMatchData = filterTag.getBoolean("matchData");
+            ListTag list = filterTag.getList("Items", Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                int slot = entry.getByte("Slot") & 255;
+                if (slot >= 0 && slot < FILTER_SLOT_COUNT && entry.contains("Item", Tag.TAG_COMPOUND)) {
+                    ItemStack parsed = ItemStack.parseOptional(provider, entry.getCompound("Item"));
+                    if (!parsed.isEmpty()) {
+                        this.filterItems.set(slot, parsed.copyWithCount(1));
+                    }
+                }
+            }
+        } else {
+            this.filterWhitelist = false;
+            this.filterMatchData = false;
+        }
+    }
+
     // SAVING AND LOADING
 
     /**
@@ -955,6 +1109,7 @@ public class MobCageBlockEntity extends BlockEntity {
         // Put ticks info
         tag.putInt("currentGrowTicks", this.currentGrowTicks);
         tag.putBoolean("waitingForHarvest", this.waitingForHarvest);
+        this.saveFilterTag(tag, provider);
     }
 
     /**
@@ -989,6 +1144,7 @@ public class MobCageBlockEntity extends BlockEntity {
         this.color = tag.getInt("color");
         this.waitingForHarvest = tag.getBoolean("waitingForHarvest");
         this.currentGrowTicks = tag.getInt("currentGrowTicks");
+        this.loadFilterTag(tag, provider);
         if (hasEntity()) {
             this.totalGrowTicks = this.calculateTotalGrowTicks();
         }

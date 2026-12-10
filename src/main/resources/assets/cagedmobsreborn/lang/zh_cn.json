@@ -96,5 +96,12 @@
     "JADE.tooltip.cagedmobsreborn.cage.progress": "进度：",
     "TOP.tooltip.cagedmobsreborn.cage.upgrades": "升级：",
 
-    "config.jade.plugin_cagedmobsreborn.cagedmobsreborn_jade": "笼中生物"
+    "config.jade.plugin_cagedmobsreborn.cagedmobsreborn_jade": "笼中生物",
+
+    "gui.cagedmobsreborn.filter.toggle": "掉落物过滤",
+    "gui.cagedmobsreborn.filter.mode.blacklist": "黑名单",
+    "gui.cagedmobsreborn.filter.mode.whitelist": "白名单",
+    "gui.cagedmobsreborn.filter.match_data.on": "匹配数据：开",
+    "gui.cagedmobsreborn.filter.match_data.off": "匹配数据：关",
+    "gui.cagedmobsreborn.filter.clear": "清空"
 }
