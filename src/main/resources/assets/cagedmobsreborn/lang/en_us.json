@@ -96,5 +96,12 @@
     "JADE.tooltip.cagedmobsreborn.cage.progress": "Progress: ",
     "TOP.tooltip.cagedmobsreborn.cage.upgrades": "Upgrades:",
 
-    "config.jade.plugin_cagedmobsreborn.cagedmobsreborn_jade": "Caged Mobs"
+    "config.jade.plugin_cagedmobsreborn.cagedmobsreborn_jade": "Caged Mobs",
+
+    "gui.cagedmobsreborn.filter.toggle": "Loot Filter",
+    "gui.cagedmobsreborn.filter.mode.blacklist": "Blacklist",
+    "gui.cagedmobsreborn.filter.mode.whitelist": "Whitelist",
+    "gui.cagedmobsreborn.filter.match_data.on": "Match NBT: On",
+    "gui.cagedmobsreborn.filter.match_data.off": "Match NBT: Off",
+    "gui.cagedmobsreborn.filter.clear": "Clear"
 }

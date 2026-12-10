@@ -2,6 +2,7 @@ package com.corgam.cagedmobsreborn;
 
 import com.corgam.cagedmobsreborn.configs.ClientConfig;
 import com.corgam.cagedmobsreborn.configs.ServerConfig;
+import com.corgam.cagedmobsreborn.network.CagedNetwork;
 import com.corgam.cagedmobsreborn.registers.CagedBlockEntities;
 import com.corgam.cagedmobsreborn.registers.CagedBlocks;
 import com.corgam.cagedmobsreborn.registers.CagedContainers;
@@ -9,7 +10,6 @@ import com.corgam.cagedmobsreborn.registers.CagedCreativeTabs;
 import com.corgam.cagedmobsreborn.registers.CagedItems;
 import com.corgam.cagedmobsreborn.registers.CagedRecipeSerializers;
 import com.corgam.cagedmobsreborn.registers.CagedRecipeTypes;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -35,10 +35,6 @@ public final class CagedMobsReborn {
         CagedContainers.CAGED_MENU_TYPES_REGISTER.register(modEventBus);
         modContainer.registerConfig(ModConfig.Type.CLIENT, CLIENT_CONFIG.getForgeConfigSpec());
         modContainer.registerConfig(ModConfig.Type.SERVER, SERVER_CONFIG.getForgeConfigSpec());
-
-
-
-
+        CagedNetwork.register();
     }
-
 }
